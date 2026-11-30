@@ -42,8 +42,8 @@
 
     {% if locked %}
     <div class="rounded-lg border bg-accent text-accent-foreground px-4 py-3 text-sm">
-        Students have already started this exam, so its questions, subject, class and result slot are locked.
-        You can still change the timing.
+        Students have already started this exam, so its questions, subject and result slot are locked.
+        You can still change the timing and add or remove classes. A class can only be removed if none of its students has started.
     </div>
     {% elif publish_problems and not exam.is_published %}
     <div class="rounded-lg border bg-muted px-4 py-3 text-sm">
