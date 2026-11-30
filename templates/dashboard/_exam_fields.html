@@ -38,6 +38,9 @@
         var year = document.getElementById("{{ form.academic_year.id_for_label }}");
         if (!boxes.length || !subject || boxes[0].disabled) return;
         boxes.forEach(function (box) { box.classList.add("accent-primary"); });
+        // Subject and session are frozen once students have started; the class
+        // boxes stay editable but must not rebuild the (disabled) subject list.
+        if (subject.disabled) return;
         var allOptions = Array.prototype.slice.call(subject.options).map(function (o) { return o.cloneNode(true); });
 
         function refresh() {

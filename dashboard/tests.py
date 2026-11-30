@@ -604,13 +604,14 @@ class MultiClassExamTests(AuthoringTestBase):
         super().setUp()
         self.jss1b = SyncedClass.objects.create(raddai_id=2, name="JSS1 B", grade=7, section="B", academic_year=self.year)
 
-    def post_exam(self, classes, subject=None, url=None, year=None):
+    def post_exam(self, classes, subject=None, url=None, year=None, **overrides):
         now = timezone.localtime()
         return self.client.post(url or reverse("dashboard:exam_create"), {
             "classes": [c.id for c in classes], "subject": (subject or self.subject).id,
             "academic_year": (year or self.year).id, "term": "first", "score_target": "ca1", "duration_minutes": 20,
             "opens_at": now.strftime("%Y-%m-%dT%H:%M"),
             "closes_at": (now + timedelta(days=1)).strftime("%Y-%m-%dT%H:%M"),
+            **overrides,
         })
 
     def test_create_for_two_classes(self):
@@ -647,10 +648,31 @@ class MultiClassExamTests(AuthoringTestBase):
         self.assertEqual(response.status_code, 302)
         self.assertEqual(set(self.exam.classes.all()), {self.klass, self.jss1b})
 
-    def test_classes_locked_once_a_student_started(self):
+    def test_a_class_can_be_added_after_students_started(self):
         self.start_submission()
         self.post_exam([self.klass, self.jss1b], url=reverse("dashboard:exam_edit", args=[self.exam.id]))
+        self.assertEqual(set(self.exam.classes.all()), {self.klass, self.jss1b})
+
+    def test_a_class_with_no_attempts_can_be_removed_after_students_started(self):
+        self.exam.classes.add(self.jss1b)
+        self.start_submission()  # JSS1 A
+        response = self.post_exam([self.klass], url=reverse("dashboard:exam_edit", args=[self.exam.id]))
+        self.assertEqual(response.status_code, 302)
         self.assertEqual(list(self.exam.classes.all()), [self.klass])
+
+    def test_a_class_whose_students_started_cannot_be_removed(self):
+        self.exam.classes.add(self.jss1b)
+        self.start_submission()  # JSS1 A
+        response = self.post_exam([self.jss1b], url=reverse("dashboard:exam_edit", args=[self.exam.id]))
+        self.assertContains(response, "JSS1 A can&#x27;t be removed: 1 of its students has already started")
+        self.assertEqual(set(self.exam.classes.all()), {self.klass, self.jss1b})
+
+    def test_subject_and_slot_stay_locked_when_classes_change(self):
+        self.start_submission()
+        self.post_exam([self.klass, self.jss1b], url=reverse("dashboard:exam_edit", args=[self.exam.id]),
+                       term="third", score_target="exam")
+        self.exam.refresh_from_db()
+        self.assertEqual((self.exam.term, self.exam.score_target), ("first", "ca1"))
 
     def test_lists_filter_and_results_show_every_class(self):
         self.exam.classes.add(self.jss1b)

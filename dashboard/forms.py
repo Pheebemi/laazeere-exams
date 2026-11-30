@@ -67,7 +67,8 @@ class ExamForm(forms.ModelForm):
         }
 
     # Fields that change what the grade means — frozen once any student has started.
-    LOCKED_FIELDS = ["subject", "classes", "academic_year", "term", "score_target"]
+    # Classes are not: a wrong class can be fixed at any time (see clean()).
+    LOCKED_FIELDS = ["subject", "academic_year", "term", "score_target"]
 
     def __init__(self, *args, locked=False, **kwargs):
         super().__init__(*args, **kwargs)
@@ -80,6 +81,7 @@ class ExamForm(forms.ModelForm):
         self.fields["subject"].queryset = SyncedSubject.objects.order_by("name")
         for name in ("opens_at", "closes_at"):
             self.fields[name].input_formats = [DATETIME_FORMAT]
+        self.locked = locked
         if locked:
             for name in self.LOCKED_FIELDS:
                 self.fields[name].disabled = True
@@ -94,12 +96,26 @@ class ExamForm(forms.ModelForm):
             wrong_year = [c for c in classes if c.academic_year_id != year.id]
             if wrong_year:
                 self.add_error("classes", f"{_names(wrong_year)} {'is' if len(wrong_year) == 1 else 'are'} not in {year}.")
+        if self.locked and self.instance.pk and "classes" in cleaned:
+            self._check_removed_classes(classes)
         subject = cleaned.get("subject")
         if subject:
             not_taking = [c for c in classes if not subject.is_offered_to(c)]
             if not_taking:
                 self.add_error("subject", f"{_names(not_taking)} {'does' if len(not_taking) == 1 else 'do'} not take {subject}.")
         return cleaned
+
+    def _check_removed_classes(self, kept):
+        """A class can only be taken off once none of its students has started: their attempts and scores are tied to it."""
+        removed = [c for c in self.instance.classes.all() if c not in kept]
+        for klass in removed:
+            started = self.instance.submissions.filter(student__current_class=klass).count()
+            if started:
+                self.add_error(
+                    "classes",
+                    f"{klass} can't be removed: {started} of its students {'has' if started == 1 else 'have'} already "
+                    "started this exam. Reset their attempts on the Results page first, or keep the class.",
+                )
 
     def save(self, commit=True):
         exam = super().save(commit=False)
