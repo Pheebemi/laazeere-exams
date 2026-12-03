@@ -254,6 +254,14 @@ class AutosaveTests(StudentExamBase):
         other.login(username="STU1", password="pw")
         self.assertEqual(self.save(2, {}, client=other).status_code, 403)
 
+    def test_save_uses_few_queries(self):
+        from django.db import connection
+        from django.test.utils import CaptureQueriesContext
+
+        with CaptureQueriesContext(connection) as ctx:
+            self.assertEqual(self.save(1, {self.question.id: self.correct.id}).status_code, 200)
+        self.assertLessEqual(len(ctx), 6)
+
     def test_junk_is_rejected(self):
         response = self.client.post(
             reverse("exams:save_answers", args=[self.second_ca.id]), data="not json", content_type="application/json"

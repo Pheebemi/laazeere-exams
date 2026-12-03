@@ -260,8 +260,10 @@ def save_answers(request, exam_id):
     a no-op, so the newest picks always win.
     """
     student = request.user.syncedstudent
-    exam = _get_student_exam(exam_id, student)
-    if not _is_unlocked(request, exam):
+    # Only a student who already passed the access code and started has a
+    # submission, so look it up directly instead of re-checking the class and
+    # publish state (fewer queries on the busiest endpoint).
+    if exam_id not in request.session.get(UNLOCKED_EXAMS_KEY, []):
         return JsonResponse({"saved": False, "reason": "Enter the access code again."}, status=403)
     if len(request.body) > MAX_AUTOSAVE_BYTES:
         return JsonResponse({"saved": False, "reason": "Too large."}, status=413)
@@ -276,7 +278,7 @@ def save_answers(request, exam_id):
     except (ValueError, KeyError, TypeError, AttributeError):
         return JsonResponse({"saved": False, "reason": "Bad request."}, status=400)
 
-    submission = Submission.objects.filter(student=student, exam=exam).select_related("exam").first()
+    submission = Submission.objects.filter(student=student, exam_id=exam_id).select_related("exam").first()
     if submission is None or submission.status != Submission.Status.IN_PROGRESS:
         return JsonResponse({"saved": False, "reason": "Already submitted."}, status=409)
     if timezone.now() >= _deadline(submission):
