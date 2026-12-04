@@ -124,11 +124,11 @@
   };
   tick();
 
-  // Autosave: a few seconds after the last tap (or at once when the student
-  // moves to another question or leaves the page), send all picked options to
-  // the server. If the network drops, keep retrying; the final Submit (or the
-  // server, when time runs out) uses whatever was saved, so nothing already
-  // saved is lost.
+  // Autosave: every 45 seconds while answers have changed (and at once when
+  // the student leaves or hides the page), send all picked options to the
+  // server. Submit and the timer send every answer anyway; the saved copy only
+  // matters if a device dies, so up to 45 seconds of picks can be lost then.
+  // If the network drops, keep retrying.
   const statusEl = document.getElementById("save-status");
   const csrf = form.querySelector("[name=csrfmiddlewaretoken]").value;
   let seq = {{ draft_seq }};
@@ -184,23 +184,24 @@
     }
   };
 
-  const SAVE_DELAY_MS = 3000;
+  const SAVE_INTERVAL_MS = 45000;
   let saveTimer = null;
   let dirty = false;
   // Send now if something changed since the last save.
   const flushSave = () => {
     clearTimeout(saveTimer);
+    saveTimer = null;
     if (!dirty) return;
     dirty = false;
     seq += 1;
     pending = { seq, answers: pickedAnswers() };
     save();
   };
-  // Quick taps and typing collapse into one request.
+  // Mark changed; one save goes out at most every 45 seconds, however many taps.
   const queueSave = () => {
     dirty = true;
-    clearTimeout(saveTimer);
-    saveTimer = setTimeout(flushSave, SAVE_DELAY_MS);
+    if (!statusEl.classList.contains("text-destructive")) showStatus("Answers are saved automatically.");
+    if (!saveTimer) saveTimer = setTimeout(flushSave, SAVE_INTERVAL_MS);
   };
   form.addEventListener("change", queueSave);
   form.addEventListener("input", (event) => {
@@ -254,7 +255,6 @@
   };
 
   const show = (index) => {
-    flushSave();  // save right away when moving to another question
     current = Math.min(questionEls.length - 1, Math.max(0, index));
     questionEls.forEach((el, i) => el.classList.toggle("hidden", i !== current));
     prevBtn.disabled = current === 0;
